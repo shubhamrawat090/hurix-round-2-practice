@@ -1,0 +1,135 @@
+import { Request, Response } from "express"
+import { createDocument, deleteDocument, getDocuments, updateDocument } from "../services/document.service.js"
+import { createDocumentSchema, updateDocumentSchema } from "../validations/document.validation.js";
+
+export const getDocumentsController = async (req: Request, res: Response) => {
+    try {
+        const documents = await getDocuments();
+
+        res.status(200).json({
+            success: true,
+            data: documents
+        })
+    }
+    catch (error) {
+        console.error("Get documents error: ", error);
+
+        res.status(500).json({
+            success: false,
+            message: 'Failed to fetch documents'
+        })
+    }
+}
+
+export const createDocumentController = async (req: Request, res: Response) => {
+    try {
+        const result = createDocumentSchema.safeParse(req.body);
+
+        if (!result.success) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid document data",
+                errors: result.error.issues.map(issue => ({
+                    field: issue.path.join("."),
+                    message: issue.message
+                }))
+            })
+        }
+
+        // Create new docuemnt using validated data
+        const newDoc = await createDocument(result.data);
+        res.status(200).json({
+            success: true,
+            message: "Document created successfully",
+            data: newDoc
+        })
+    } catch (error) {
+        console.error("Create document error:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to create document"
+        })
+    }
+}
+
+
+export const updateDocumentController = async (
+    req: Request<{ id: string }>,
+    res: Response
+) => {
+    try {
+        const { id } = req.params;
+
+        // Validate request body
+        const result = updateDocumentSchema.safeParse(req.body);
+
+        if (!result.success) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid document data",
+                errors: result.error.issues.map(issue => ({
+                    field: issue.path.join("."),
+                    message: issue.message
+                }))
+            });
+        }
+
+        // Update document
+        const updatedDoc = await updateDocument(id, result.data);
+
+        if (!updatedDoc) {
+            return res.status(404).json({
+                success: false,
+                message: "Document not found"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Document updated successfully",
+            data: updatedDoc
+        });
+
+    } catch (error) {
+        console.error("Update document error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to update document"
+        });
+    }
+};
+
+
+export const deleteDocumentController = async (
+    req: Request<{ id: string }>,
+    res: Response
+) => {
+    try {
+        const { id } = req.params;
+
+        const deletedDocument = await deleteDocument(id);
+
+        if (!deletedDocument) {
+            return res.status(404).json({
+                success: false,
+                message: "Document not found"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Document deleted successfully",
+            data: deletedDocument
+        });
+
+    } catch (error) {
+        console.error("Delete document error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to delete document"
+        });
+    }
+};
