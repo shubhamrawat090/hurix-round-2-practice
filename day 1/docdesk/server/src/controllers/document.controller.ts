@@ -38,7 +38,7 @@ export const createDocumentController = async (req: Request, res: Response) => {
 
         // Create new docuemnt using validated data
         const newDoc = await createDocument(result.data);
-        res.status(200).json({
+        res.status(201).json({
             success: true,
             message: "Document created successfully",
             data: newDoc

@@ -21,17 +21,18 @@ export default function App() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [error, setError] = useState("");
+  const [fetchError, setFetchError] = useState("");
 
   // Fetch all documents.
   const fetchDocuments = async () => {
     try {
       setLoading(true);
-      setError("");
+      setFetchError("");
 
       const data = await documentApi.getAll();
       setDocuments(data);
     } catch (err) {
-      setError(
+      setFetchError(
         err instanceof Error
           ? err.message
           : "Failed to fetch documents"
@@ -158,13 +159,6 @@ export default function App() {
               Document management dashboard
             </p>
           </div>
-
-          <div className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm">
-            <span className="text-slate-500">Total documents: </span>
-            <span className="font-bold text-slate-900">
-              {documents.length}
-            </span>
-          </div>
         </header>
 
         {/* Summary cards */}
@@ -260,6 +254,26 @@ export default function App() {
             <div className="flex min-h-64 items-center justify-center gap-3 text-sm text-slate-500">
               <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" />
               Loading documents...
+            </div>
+          ) : fetchError ? (
+            <div className="flex min-h-64 flex-col items-center justify-center gap-3 px-4 text-center">
+              <div className="text-3xl">⚠️</div>
+
+              <h3 className="font-semibold text-slate-800">
+                Couldn't load documents
+              </h3>
+
+              <p className="text-sm text-slate-500">
+                {fetchError}
+              </p>
+
+              <button
+                type="button"
+                onClick={() => void fetchDocuments()}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700"
+              >
+                Retry
+              </button>
             </div>
           ) : (
             <DocumentList

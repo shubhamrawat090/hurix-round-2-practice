@@ -28,16 +28,25 @@ export const updateDocument = async (
     id: string,
     updates: UpdateDocumentInput
 ): Promise<Document | null> => {
-    const index = documents.findIndex((doc) => doc.id == id);
+    const index = documents.findIndex(
+        (doc) => doc.id === id
+    );
 
-    if (index == -1) {
+    if (index === -1) {
         return null;
     }
 
-    documents[index] = { ...documents[index], ...updates };
+    const existingDocument = documents[index];
 
-    return documents[index];
-}
+    const updatedDocument = {
+        ...existingDocument,
+        ...updates
+    };
+
+    documents[index] = updatedDocument;
+
+    return updatedDocument;
+};
 
 
 export const deleteDocument = async (
