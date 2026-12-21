@@ -1,7 +1,15 @@
 
 import "dotenv/config";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+    afterAll,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it
+} from "vitest";
+
 import request from "supertest";
 import mongoose from "mongoose";
 
@@ -20,17 +28,17 @@ const validDocument = {
     type: "PDF" as const
 };
 
-// Connect to the test database before running tests
+// Connect to the test database
 beforeAll(async () => {
     await mongoose.connect(TEST_DB_URI);
 });
 
-// Clear test documents before every test
+// Clear documents before every test
 beforeEach(async () => {
     await DocumentModel.deleteMany({});
 });
 
-// Clean up and disconnect after all tests
+// Disconnect after all tests
 afterAll(async () => {
     await DocumentModel.deleteMany({});
     await mongoose.disconnect();
@@ -38,10 +46,10 @@ afterAll(async () => {
 
 describe("Document API - CRUD Operations", () => {
 
-    // GET /api/documents
+    // GET DOCUMENTS
     describe("GET /api/documents", () => {
 
-        it("should return 200 and an empty array when no documents exist", async () => {
+        it("should return 200 and an empty array", async () => {
             const response = await request(app)
                 .get("/api/documents");
 
@@ -64,7 +72,7 @@ describe("Document API - CRUD Operations", () => {
         });
     });
 
-    // POST /api/documents
+    // CREATE DOCUMENT
     describe("POST /api/documents", () => {
 
         it("should create a document and return 201", async () => {
@@ -81,7 +89,6 @@ describe("Document API - CRUD Operations", () => {
             expect(response.body.data.id).toBeDefined();
             expect(response.body.data.createdAt).toBeDefined();
 
-            // Verify that the document was actually saved in MongoDB
             const savedDocument = await DocumentModel.findById(
                 response.body.data.id
             );
@@ -89,7 +96,7 @@ describe("Document API - CRUD Operations", () => {
             expect(savedDocument).not.toBeNull();
         });
 
-        it("should return 400 when required document data is missing", async () => {
+        it("should return 400 when required fields are missing", async () => {
             const response = await request(app)
                 .post("/api/documents")
                 .send({
@@ -99,9 +106,22 @@ describe("Document API - CRUD Operations", () => {
             expect(response.status).toBe(400);
             expect(response.body.success).toBe(false);
         });
+
+        it("should return 400 when document type is invalid", async () => {
+            const response = await request(app)
+                .post("/api/documents")
+                .send({
+                    title: "Test Document",
+                    fileName: "test-document.xyz",
+                    type: "EXCEL"
+                });
+
+            expect(response.status).toBe(400);
+            expect(response.body.success).toBe(false);
+        });
     });
 
-    // PATCH /api/documents/:id
+    // UPDATE DOCUMENT
     describe("PATCH /api/documents/:id", () => {
 
         it("should update a document and return 200", async () => {
@@ -115,8 +135,8 @@ describe("Document API - CRUD Operations", () => {
 
             expect(response.status).toBe(200);
             expect(response.body.success).toBe(true);
-            expect(response.body.data.id).toBe(document._id.toString());
             expect(response.body.data.status).toBe("completed");
+            expect(response.body.data.id).toBe(document._id.toString());
         });
 
         it("should return 400 for an invalid MongoDB ID", async () => {
@@ -130,7 +150,7 @@ describe("Document API - CRUD Operations", () => {
             expect(response.body.success).toBe(false);
         });
 
-        it("should return 404 when the document does not exist", async () => {
+        it("should return 404 when document does not exist", async () => {
             const nonExistentId = new mongoose.Types.ObjectId().toString();
 
             const response = await request(app)
@@ -149,15 +169,84 @@ describe("Document API - CRUD Operations", () => {
             const response = await request(app)
                 .patch(`/api/documents/${document._id}`)
                 .send({
-                    status: "not-a-valid-status"
+                    status: "invalid-status"
                 });
 
             expect(response.status).toBe(400);
             expect(response.body.success).toBe(false);
         });
+
+        it("should return 400 when update body is empty", async () => {
+            const document = await DocumentModel.create(validDocument);
+
+            const response = await request(app)
+                .patch(`/api/documents/${document._id}`)
+                .send({});
+
+            expect(response.status).toBe(400);
+            expect(response.body.success).toBe(false);
+        });
+
+        it("should return 400 when update contains unknown fields", async () => {
+            const document = await DocumentModel.create(validDocument);
+
+            const response = await request(app)
+                .patch(`/api/documents/${document._id}`)
+                .send({
+                    status: "completed",
+                    randomField: "hello"
+                });
+
+            expect(response.status).toBe(400);
+            expect(response.body.success).toBe(false);
+        });
+
+        it("should reject the entire update when valid and unknown fields are mixed", async () => {
+            const document = await DocumentModel.create(validDocument);
+
+            const response = await request(app)
+                .patch(`/api/documents/${document._id}`)
+                .send({
+                    status: "completed",
+                    unknownField: "hello"
+                });
+
+            expect(response.status).toBe(400);
+
+            const unchangedDocument = await DocumentModel.findById(
+                document._id
+            );
+
+            expect(unchangedDocument?.status).toBe("uploaded");
+        });
+
+        it("should update updatedAt when document is modified", async () => {
+            const document = await DocumentModel.create(validDocument);
+
+            const originalUpdatedAt = document.updatedAt.getTime();
+
+            await new Promise(resolve => setTimeout(resolve, 20));
+
+            const response = await request(app)
+                .patch(`/api/documents/${document._id}`)
+                .send({
+                    status: "completed"
+                });
+
+            expect(response.status).toBe(200);
+
+            const updatedDocument = await DocumentModel.findById(
+                document._id
+            );
+
+            expect(updatedDocument).not.toBeNull();
+
+            expect(updatedDocument!.updatedAt.getTime())
+                .toBeGreaterThan(originalUpdatedAt);
+        });
     });
 
-    // DELETE /api/documents/:id
+    // DELETE DOCUMENT
     describe("DELETE /api/documents/:id", () => {
 
         it("should delete a document and return 200", async () => {
@@ -170,8 +259,9 @@ describe("Document API - CRUD Operations", () => {
             expect(response.body.success).toBe(true);
             expect(response.body.data.id).toBe(document._id.toString());
 
-            // Verify that the document was actually deleted
-            const deletedDocument = await DocumentModel.findById(document._id);
+            const deletedDocument = await DocumentModel.findById(
+                document._id
+            );
 
             expect(deletedDocument).toBeNull();
         });
@@ -184,7 +274,7 @@ describe("Document API - CRUD Operations", () => {
             expect(response.body.success).toBe(false);
         });
 
-        it("should return 404 when the document does not exist", async () => {
+        it("should return 404 when document does not exist", async () => {
             const nonExistentId = new mongoose.Types.ObjectId().toString();
 
             const response = await request(app)
@@ -192,6 +282,23 @@ describe("Document API - CRUD Operations", () => {
 
             expect(response.status).toBe(404);
             expect(response.body.success).toBe(false);
+        });
+    });
+
+    // INVALID JSON
+    describe("JSON Parsing", () => {
+
+        it("should return 400 when request contains malformed JSON", async () => {
+            const response = await request(app)
+                .post("/api/documents")
+                .set("Content-Type", "application/json")
+                .send('{"title": "Test Document", "type": "PDF",}');
+
+            expect(response.status).toBe(400);
+            expect(response.body.success).toBe(false);
+            expect(response.body.message).toBe(
+                "Invalid JSON request body"
+            );
         });
     });
 });

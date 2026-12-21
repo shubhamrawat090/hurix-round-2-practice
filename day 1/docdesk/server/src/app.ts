@@ -1,7 +1,7 @@
 import express from "express";
-import type { ErrorRequestHandler } from "express";
 import cors from "cors";
 import apiRoutes from "./routes/index.js"
+import errorMiddleware from "./middlewares/error.middleware.js";
 
 const app = express();
 
@@ -11,32 +11,10 @@ app.use(cors({
 
 app.use(express.json())
 
+// API routes
 app.use('/api', apiRoutes);
 
-
-
-const errorHandler: ErrorRequestHandler = (
-    err,
-    req,
-    res,
-    next
-) => {
-    if (err instanceof SyntaxError && "body" in err) {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid JSON request body"
-        });
-    }
-
-    console.error(err);
-
-    return res.status(500).json({
-        success: false,
-        message: "Internal server error"
-    });
-};
-
-// Error handling must come AFTER routes
-app.use(errorHandler);
+// Error middleware must be registered AFTER routes
+app.use(errorMiddleware);
 
 export default app
