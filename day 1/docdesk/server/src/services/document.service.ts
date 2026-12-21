@@ -1,69 +1,77 @@
-import { randomUUID } from "node:crypto"
-import type { CreateDocumentInput, Document, UpdateDocumentInput } from "../types/document.types.js"
 
-let documents: Document[] = []
+import type {
+    CreateDocumentInput,
+    Document,
+    UpdateDocumentInput
+} from "../types/document.types.js";
 
-export const getDocuments = async () => {
-    // TODO: Replace with database query
+import { DocumentModel } from "../models/document.model.js";
 
-    return documents
-}
+// Convert a Mongoose document into the API response format
+const toDocumentResponse = (doc: {
+    _id: { toString(): string };
+    title: string;
+    fileName: string;
+    type: Document["type"];
+    status: Document["status"];
+    createdAt: Date;
+}): Document => ({
+    id: doc._id.toString(),
+    title: doc.title,
+    fileName: doc.fileName,
+    type: doc.type,
+    status: doc.status,
+    createdAt: doc.createdAt.toISOString()
+});
 
-export const createDocument = async (input: CreateDocumentInput) => {
-    const newDoc: Document = {
-        id: randomUUID(),
+// GET all documents
+export const getDocuments = async (): Promise<Document[]> => {
+    const documents = await DocumentModel.find().sort({ createdAt: -1 });
+
+    return documents.map(toDocumentResponse);
+};
+
+// CREATE a document
+export const createDocument = async (
+    input: CreateDocumentInput
+): Promise<Document> => {
+    const createdDoc = await DocumentModel.create({
         title: input.title,
         fileName: input.fileName,
         type: input.type,
-        status: "uploaded",
-        createdAt: new Date().toISOString()
-    }
+        status: "uploaded"
+    });
 
-    documents.push(newDoc);
+    return toDocumentResponse(createdDoc);
+};
 
-    return newDoc;
-}
-
+// UPDATE a document
 export const updateDocument = async (
     id: string,
     updates: UpdateDocumentInput
 ): Promise<Document | null> => {
-    const index = documents.findIndex(
-        (doc) => doc.id === id
+    const updatedDocument = await DocumentModel.findByIdAndUpdate(
+        id,
+        updates,
+        { returnDocument: "after", runValidators: true }
     );
 
-    if (index === -1) {
+    if (!updatedDocument) {
         return null;
     }
 
-    const existingDocument = documents[index];
-
-    const updatedDocument = {
-        ...existingDocument,
-        ...updates
-    };
-
-    documents[index] = updatedDocument;
-
-    return updatedDocument;
+    return toDocumentResponse(updatedDocument);
 };
 
-
+// DELETE a document
 export const deleteDocument = async (
     id: string
 ): Promise<Document | null> => {
+    const deletedDoc = await DocumentModel.findByIdAndDelete(id);
 
-    const documentIndex = documents.findIndex(
-        doc => doc.id === id
-    );
-
-    if (documentIndex === -1) {
+    if (!deletedDoc) {
         return null;
     }
 
-    const [deletedDocument] = documents.splice(documentIndex, 1);
-
-    return deletedDocument;
+    return toDocumentResponse(deletedDoc);
 };
-
-

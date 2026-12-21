@@ -1,5 +1,6 @@
-import { Request, Response } from "express"
-import { createDocument, deleteDocument, getDocuments, updateDocument } from "../services/document.service.js"
+import mongoose from "mongoose";
+import type { Request, Response } from "express";
+import { createDocument, deleteDocument, getDocuments, updateDocument } from "../services/document.service.js";
 import { createDocumentSchema, updateDocumentSchema } from "../validations/document.validation.js";
 
 export const getDocumentsController = async (req: Request, res: Response) => {
@@ -53,7 +54,6 @@ export const createDocumentController = async (req: Request, res: Response) => {
     }
 }
 
-
 export const updateDocumentController = async (
     req: Request<{ id: string }>,
     res: Response
@@ -73,6 +73,13 @@ export const updateDocumentController = async (
                     message: issue.message
                 }))
             });
+        }
+
+        if (!mongoose.isObjectIdOrHexString(id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid document ID"
+            })
         }
 
         // Update document
@@ -101,13 +108,19 @@ export const updateDocumentController = async (
     }
 };
 
-
 export const deleteDocumentController = async (
     req: Request<{ id: string }>,
     res: Response
 ) => {
     try {
         const { id } = req.params;
+
+        if (!mongoose.isObjectIdOrHexString(id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid document ID"
+            })
+        }
 
         const deletedDocument = await deleteDocument(id);
 
