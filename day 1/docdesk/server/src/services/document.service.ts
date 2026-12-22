@@ -75,3 +75,16 @@ export const deleteDocument = async (
 
     return toDocumentResponse(deletedDoc);
 };
+
+// GET a document by ID
+export const getDocumentById = async (
+    id: string
+): Promise<Document | null> => {
+    const document = await DocumentModel.findById(id);
+
+    if (!document) {
+        return null;
+    }
+
+    return toDocumentResponse(document);
+};

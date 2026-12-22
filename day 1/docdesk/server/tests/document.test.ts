@@ -1,17 +1,18 @@
 
 import "dotenv/config";
 
+import mongoose from "mongoose";
 import {
     afterAll,
     beforeAll,
     beforeEach,
     describe,
     expect,
-    it
+    it,
+    vi
 } from "vitest";
 
 import request from "supertest";
-import mongoose from "mongoose";
 
 import app from "../src/app.js";
 import { DocumentModel } from "../src/models/document.model.js";
@@ -69,6 +70,49 @@ describe("Document API - CRUD Operations", () => {
             expect(response.body.data).toHaveLength(1);
             expect(response.body.data[0].title).toBe(validDocument.title);
             expect(response.body.data[0].id).toBeDefined();
+        });
+    });
+
+    // GET DOCUMENT BY ID
+    describe("GET /api/documents/:id", () => {
+
+        it("should return 200 and the requested document", async () => {
+            const document = await DocumentModel.create(validDocument);
+
+            const response = await request(app)
+                .get(`/api/documents/${document._id}`);
+
+            expect(response.status).toBe(200);
+            expect(response.body.success).toBe(true);
+            expect(response.body.data.id).toBe(document._id.toString());
+            expect(response.body.data.title).toBe(validDocument.title);
+            expect(response.body.data.fileName).toBe(validDocument.fileName);
+            expect(response.body.data.type).toBe(validDocument.type);
+            expect(response.body.data.status).toBe("uploaded");
+            expect(response.body.data.createdAt).toBeDefined();
+        });
+
+        it("should reject invalid IDs before querying the database", async () => {
+            const findByIdSpy = vi.spyOn(DocumentModel, "findById");
+
+            const response = await request(app)
+                .get("/api/documents/invalid-id");
+
+            expect(response.status).toBe(400);
+            expect(response.body.success).toBe(false);
+            expect(findByIdSpy).not.toHaveBeenCalled();
+
+            findByIdSpy.mockRestore();
+        });
+
+        it("should return 404 when the document does not exist", async () => {
+            const nonExistentId = new mongoose.Types.ObjectId().toString();
+
+            const response = await request(app)
+                .get(`/api/documents/${nonExistentId}`);
+
+            expect(response.status).toBe(404);
+            expect(response.body.success).toBe(false);
         });
     });
 
@@ -139,15 +183,20 @@ describe("Document API - CRUD Operations", () => {
             expect(response.body.data.id).toBe(document._id.toString());
         });
 
-        it("should return 400 for an invalid MongoDB ID", async () => {
+        it("should reject invalid IDs before querying the database", async () => {
+            const findByIdAndUpdateSpy = vi.spyOn(
+                DocumentModel,
+                "findByIdAndUpdate"
+            );
+
             const response = await request(app)
                 .patch("/api/documents/invalid-id")
-                .send({
-                    status: "completed"
-                });
+                .send({ status: "completed" });
 
             expect(response.status).toBe(400);
-            expect(response.body.success).toBe(false);
+            expect(findByIdAndUpdateSpy).not.toHaveBeenCalled();
+
+            findByIdAndUpdateSpy.mockRestore();
         });
 
         it("should return 404 when document does not exist", async () => {
@@ -244,6 +293,80 @@ describe("Document API - CRUD Operations", () => {
             expect(updatedDocument!.updatedAt.getTime())
                 .toBeGreaterThan(originalUpdatedAt);
         });
+
+        it("should update the document title", async () => {
+            const document = await DocumentModel.create(validDocument);
+
+            const response = await request(app)
+                .patch(`/api/documents/${document._id}`)
+                .send({
+                    title: "Updated Document Title"
+                });
+
+            expect(response.status).toBe(200);
+            expect(response.body.data.title).toBe("Updated Document Title");
+        });
+
+        it("should reject attempts to modify the document ID", async () => {
+            const document = await DocumentModel.create(validDocument);
+            const anotherId = new mongoose.Types.ObjectId().toString();
+
+            const response = await request(app)
+                .patch(`/api/documents/${document._id}`)
+                .send({
+                    id: anotherId,
+                    status: "completed"
+                });
+
+            expect(response.status).toBe(400);
+
+            const unchangedDocument = await DocumentModel.findById(document._id);
+
+            expect(unchangedDocument).not.toBeNull();
+            expect(unchangedDocument!.status).toBe("uploaded");
+        });
+
+        it("should reject attempts to modify createdAt", async () => {
+            const document = await DocumentModel.create(validDocument);
+            const originalCreatedAt = document.createdAt.getTime();
+
+            const response = await request(app)
+                .patch(`/api/documents/${document._id}`)
+                .send({
+                    createdAt: new Date("2020-01-01").toISOString(),
+                    status: "completed"
+                });
+
+            expect(response.status).toBe(400);
+
+            const unchangedDocument = await DocumentModel.findById(document._id);
+
+            expect(unchangedDocument).not.toBeNull();
+            expect(unchangedDocument!.createdAt.getTime()).toBe(originalCreatedAt);
+            expect(unchangedDocument!.status).toBe("uploaded");
+        });
+
+        it("should preserve createdAt when a document is updated", async () => {
+            const document = await DocumentModel.create(validDocument);
+            const originalCreatedAt = document.createdAt.getTime();
+
+            await new Promise(resolve => setTimeout(resolve, 20));
+
+            const response = await request(app)
+                .patch(`/api/documents/${document._id}`)
+                .send({
+                    status: "completed"
+                });
+
+            expect(response.status).toBe(200);
+
+            const updatedDocument = await DocumentModel.findById(document._id);
+
+            expect(updatedDocument).not.toBeNull();
+            expect(updatedDocument!.createdAt.getTime()).toBe(originalCreatedAt);
+            expect(updatedDocument!.updatedAt.getTime())
+                .toBeGreaterThan(document.updatedAt.getTime());
+        });
     });
 
     // DELETE DOCUMENT
@@ -266,12 +389,19 @@ describe("Document API - CRUD Operations", () => {
             expect(deletedDocument).toBeNull();
         });
 
-        it("should return 400 for an invalid MongoDB ID", async () => {
+        it("should reject invalid IDs before querying the database", async () => {
+            const findByIdAndDeleteSpy = vi.spyOn(
+                DocumentModel,
+                "findByIdAndDelete"
+            );
+
             const response = await request(app)
                 .delete("/api/documents/invalid-id");
 
             expect(response.status).toBe(400);
-            expect(response.body.success).toBe(false);
+            expect(findByIdAndDeleteSpy).not.toHaveBeenCalled();
+
+            findByIdAndDeleteSpy.mockRestore();
         });
 
         it("should return 404 when document does not exist", async () => {

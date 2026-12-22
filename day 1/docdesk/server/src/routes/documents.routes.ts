@@ -1,11 +1,23 @@
-import { Router } from "express"
-import { createDocumentController, deleteDocumentController, getDocumentsController, updateDocumentController } from "../controllers/document.controller.js"
+
+import { Router } from "express";
+
+import {
+    createDocumentController,
+    deleteDocumentController,
+    getDocumentByIdController,
+    getDocumentsController,
+    updateDocumentController
+} from "../controllers/document.controller.js";
+
+import validateObjectId from "../middlewares/validateObjectId.middleware.js";
 
 const router = Router();
 
-router.get('/', getDocumentsController);
-router.post('/', createDocumentController);
-router.patch("/:id", updateDocumentController);
-router.delete("/:id", deleteDocumentController);
+router.get("/", getDocumentsController);
+router.post("/", createDocumentController);
+
+router.get("/:id", validateObjectId, getDocumentByIdController);
+router.patch("/:id", validateObjectId, updateDocumentController);
+router.delete("/:id", validateObjectId, deleteDocumentController);
 
 export default router;

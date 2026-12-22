@@ -1,6 +1,5 @@
-import mongoose from "mongoose";
 import type { Request, Response } from "express";
-import { createDocument, deleteDocument, getDocuments, updateDocument } from "../services/document.service.js";
+import { createDocument, deleteDocument, getDocumentById, getDocuments, updateDocument } from "../services/document.service.js";
 import { createDocumentSchema, updateDocumentSchema } from "../validations/document.validation.js";
 
 export const getDocumentsController = async (req: Request, res: Response) => {
@@ -75,13 +74,6 @@ export const updateDocumentController = async (
             });
         }
 
-        if (!mongoose.isObjectIdOrHexString(id)) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid document ID"
-            })
-        }
-
         // Update document
         const updatedDoc = await updateDocument(id, result.data);
 
@@ -115,13 +107,6 @@ export const deleteDocumentController = async (
     try {
         const { id } = req.params;
 
-        if (!mongoose.isObjectIdOrHexString(id)) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid document ID"
-            })
-        }
-
         const deletedDocument = await deleteDocument(id);
 
         if (!deletedDocument) {
@@ -143,6 +128,37 @@ export const deleteDocumentController = async (
         return res.status(500).json({
             success: false,
             message: "Failed to delete document"
+        });
+    }
+};
+
+export const getDocumentByIdController = async (
+    req: Request<{ id: string }>,
+    res: Response
+) => {
+    try {
+        const { id } = req.params;
+
+        const document = await getDocumentById(id);
+
+        if (!document) {
+            return res.status(404).json({
+                success: false,
+                message: "Document not found"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            data: document
+        });
+
+    } catch (error) {
+        console.error("Get document by ID error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to fetch document"
         });
     }
 };
