@@ -26,6 +26,10 @@ const toDocumentResponse = (doc: {
     createdAt: doc.createdAt.toISOString()
 });
 
+const escapeRegex = (value: string): string => {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
 // Get all documents
 export const getDocuments = async (
     query: GetDocumentsQuery
@@ -41,9 +45,11 @@ export const getDocuments = async (
     }
 
     if (search) {
+        const escapedSearch = escapeRegex(search);
+
         filter.$or = [
-            { title: { $regex: search, $options: "i" } },
-            { fileName: { $regex: search, $options: "i" } }
+            { title: { $regex: escapedSearch, $options: "i" } },
+            { fileName: { $regex: escapedSearch, $options: "i" } }
         ];
     }
 
@@ -53,7 +59,7 @@ export const getDocuments = async (
     // Fetch documents and count matching documents in parallel
     const [documents, totalDocuments] = await Promise.all([
         DocumentModel.find(filter)
-            .sort({ createdAt: -1 })
+            .sort({ createdAt: -1, _id: -1 })
             .skip(skip)
             .limit(limit),
 

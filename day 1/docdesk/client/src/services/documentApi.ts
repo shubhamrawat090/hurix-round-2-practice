@@ -1,7 +1,9 @@
+
 import type {
   Document,
   CreateDocumentInput,
   UpdateDocumentInput,
+  DocumentStatusType,
 } from "../types/document";
 
 const API_BASE_URL =
@@ -12,6 +14,27 @@ interface ApiResponse<T> {
   success?: boolean;
   message?: string;
   data?: T;
+}
+
+export interface DocumentPagination {
+  page: number;
+  limit: number;
+  totalDocuments: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}
+
+export interface PaginatedDocuments {
+  documents: Document[];
+  pagination: DocumentPagination;
+}
+
+export interface GetDocumentsParams {
+  search?: string;
+  status?: DocumentStatusType;
+  page?: number;
+  limit?: number;
 }
 
 async function request<T>(
@@ -26,39 +49,77 @@ async function request<T>(
     },
   });
 
-  const result = await response.json().catch(() => null);
+  const result: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(
-      result?.message || `Request failed: ${response.status}`
-    );
+    const errorMessage =
+      typeof result === "object" &&
+        result !== null &&
+        "message" in result &&
+        typeof result.message === "string"
+        ? result.message
+        : `Request failed: ${response.status}`;
+
+    throw new Error(errorMessage);
   }
 
   return result as T;
 }
 
 export const documentApi = {
-  async getAll(): Promise<Document[]> {
-    const result = await request<
-      Document[] | ApiResponse<Document[]>
-    >("/documents");
+  async getAll(
+    params: GetDocumentsParams = {},
+    signal?: AbortSignal
+  ): Promise<PaginatedDocuments> {
+    const queryParams = new URLSearchParams();
 
-    if (Array.isArray(result)) {
-      return result;
+    if (params.search) {
+      queryParams.set("search", params.search);
     }
 
-    return result.data ?? [];
+    if (params.status) {
+      queryParams.set("status", params.status);
+    }
+
+    if (params.page !== undefined) {
+      queryParams.set("page", String(params.page));
+    }
+
+    if (params.limit !== undefined) {
+      queryParams.set("limit", String(params.limit));
+    }
+
+    const queryString = queryParams.toString();
+    const endpoint = queryString
+      ? `/documents?${queryString}`
+      : "/documents";
+
+    const result = await request<
+      ApiResponse<Document[]> & {
+        pagination?: DocumentPagination;
+      }
+    >(endpoint, { signal });
+
+    if (!result.data || !result.pagination) {
+      throw new Error("Invalid documents response from server");
+    }
+
+    return {
+      documents: result.data,
+      pagination: result.pagination,
+    };
   },
 
   async create(
     input: CreateDocumentInput
   ): Promise<Document> {
-    const result = await request<
-      ApiResponse<Document>
-    >("/documents", {
-      method: "POST",
-      body: JSON.stringify(input),
-    });
+    const result = await request<ApiResponse<Document>>(
+      "/documents",
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      }
+    );
 
     if (!result.data) {
       throw new Error(
@@ -73,12 +134,13 @@ export const documentApi = {
     id: string,
     input: UpdateDocumentInput
   ): Promise<Document> {
-    const result = await request<
-      ApiResponse<Document>
-    >(`/documents/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    });
+    const result = await request<ApiResponse<Document>>(
+      `/documents/${id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }
+    );
 
     if (!result.data) {
       throw new Error(

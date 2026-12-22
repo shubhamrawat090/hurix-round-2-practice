@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+
+import { useEffect, useState } from "react";
 
 import DocumentForm from "./components/DocumentForm";
 import DocumentList from "./components/DocumentList";
@@ -11,9 +12,20 @@ import type {
   DocumentStatusType,
 } from "./types/document";
 
+import type { DocumentPagination } from "./services/documentApi";
+
+const PAGE_SIZE = 10;
+
 export default function App() {
   const [documents, setDocuments] = useState<Document[]>([]);
+  const [pagination, setPagination] =
+    useState<DocumentPagination | null>(null);
+
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [status, setStatus] = useState<DocumentStatusType | "">("");
+  const [page, setPage] = useState(1);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -23,28 +35,67 @@ export default function App() {
   const [error, setError] = useState("");
   const [fetchError, setFetchError] = useState("");
 
-  // Fetch all documents.
-  const fetchDocuments = async () => {
-    try {
-      setLoading(true);
-      setFetchError("");
-
-      const data = await documentApi.getAll();
-      setDocuments(data);
-    } catch (err) {
-      setFetchError(
-        err instanceof Error
-          ? err.message
-          : "Failed to fetch documents"
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  // Debounce search input to avoid a request on every keystroke.
   useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 350);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [search]);
+
+  // Fetch documents using server-side search, filtering and pagination.
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const fetchDocuments = async () => {
+      try {
+        setLoading(true);
+        setFetchError("");
+
+        const result = await documentApi.getAll(
+          {
+            search: debouncedSearch || undefined,
+            status: status || undefined,
+            page,
+            limit: PAGE_SIZE,
+          },
+          controller.signal
+        );
+
+        const lastPage = Math.max(result.pagination.totalPages, 1);
+
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+
+        setDocuments(result.documents);
+        setPagination(result.pagination);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+
+        setFetchError(
+          err instanceof Error
+            ? err.message
+            : "Failed to fetch documents"
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
     void fetchDocuments();
-  }, []);
+
+    return () => controller.abort();
+  }, [debouncedSearch, status, page, refreshKey]);
+
+  // Refresh the current server-side result.
+  const refreshDocuments = () => {
+    setRefreshKey((previous) => previous + 1);
+  };
 
   // Create document.
   const handleCreate = async (input: CreateDocumentInput) => {
@@ -52,9 +103,11 @@ export default function App() {
       setCreating(true);
       setError("");
 
-      const created = await documentApi.create(input);
+      await documentApi.create(input);
 
-      setDocuments((prev) => [created, ...prev]);
+      // A newly created document is generally at the beginning.
+      setPage(1);
+      refreshDocuments();
     } catch (err) {
       setError(
         err instanceof Error
@@ -71,19 +124,17 @@ export default function App() {
   // Update status.
   const handleStatusChange = async (
     id: string,
-    status: DocumentStatusType
+    newStatus: DocumentStatusType
   ) => {
     try {
       setUpdatingId(id);
       setError("");
 
-      const updated = await documentApi.updateStatus(id, {
-        status,
+      await documentApi.updateStatus(id, {
+        status: newStatus,
       });
 
-      setDocuments((prev) =>
-        prev.map((doc) => (doc.id === id ? updated : doc))
-      );
+      refreshDocuments();
     } catch (err) {
       setError(
         err instanceof Error
@@ -103,9 +154,7 @@ export default function App() {
 
       await documentApi.delete(id);
 
-      setDocuments((prev) =>
-        prev.filter((doc) => doc.id !== id)
-      );
+      refreshDocuments();
     } catch (err) {
       setError(
         err instanceof Error
@@ -117,19 +166,6 @@ export default function App() {
     }
   };
 
-  // Search by title or filename.
-  const filteredDocuments = useMemo(() => {
-    const query = search.toLowerCase().trim();
-
-    if (!query) return documents;
-
-    return documents.filter(
-      (doc) =>
-        doc.title.toLowerCase().includes(query) ||
-        doc.fileName.toLowerCase().includes(query)
-    );
-  }, [documents, search]);
-
   const completedCount = documents.filter(
     (doc) => doc.status === "completed"
   ).length;
@@ -137,6 +173,8 @@ export default function App() {
   const processingCount = documents.filter(
     (doc) => doc.status === "processing"
   ).length;
+
+  const totalPages = pagination?.totalPages ?? 0;
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
@@ -165,16 +203,16 @@ export default function App() {
         <section className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <p className="text-sm text-slate-500">
-              Total documents
+              Matching documents
             </p>
             <p className="mt-2 text-2xl font-bold">
-              {documents.length}
+              {pagination?.totalDocuments ?? 0}
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <p className="text-sm text-slate-500">
-              Processing
+              Processing (this page)
             </p>
             <p className="mt-2 text-2xl font-bold text-amber-600">
               {processingCount}
@@ -183,7 +221,7 @@ export default function App() {
 
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <p className="text-sm text-slate-500">
-              Completed
+              Completed (this page)
             </p>
             <p className="mt-2 text-2xl font-bold text-emerald-600">
               {completedCount}
@@ -222,13 +260,34 @@ export default function App() {
               </p>
             </div>
 
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search documents..."
-              className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 sm:max-w-xs"
-            />
+            <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search documents..."
+                className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 sm:max-w-xs"
+              />
+
+              <select
+                value={status}
+                onChange={(e) => {
+                  setStatus(e.target.value as DocumentStatusType | "");
+                  setPage(1);
+                }}
+                className="w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 sm:w-44"
+                aria-label="Filter documents by status"
+              >
+                <option value="">All statuses</option>
+                <option value="uploaded">Uploaded</option>
+                <option value="processing">Processing</option>
+                <option value="completed">Completed</option>
+                <option value="failed">Failed</option>
+              </select>
+            </div>
           </div>
 
           {/* API error */}
@@ -249,7 +308,7 @@ export default function App() {
             </div>
           )}
 
-          {/* Loading */}
+          {/* Loading and error states */}
           {loading ? (
             <div className="flex min-h-64 items-center justify-center gap-3 text-sm text-slate-500">
               <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" />
@@ -269,28 +328,64 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => void fetchDocuments()}
+                onClick={refreshDocuments}
                 className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700"
               >
                 Retry
               </button>
             </div>
           ) : (
-            <DocumentList
-              documents={filteredDocuments}
-              updatingId={updatingId}
-              deletingId={deletingId}
-              onStatusChange={handleStatusChange}
-              onDelete={handleDelete}
-            />
-          )}
+            <>
+              <DocumentList
+                documents={documents}
+                updatingId={updatingId}
+                deletingId={deletingId}
+                onStatusChange={handleStatusChange}
+                onDelete={handleDelete}
+              />
 
-          {/* Footer */}
-          {!loading && (
-            <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
-              Showing {filteredDocuments.length} of{" "}
-              {documents.length} documents
-            </div>
+              {/* Pagination */}
+              {pagination && totalPages > 0 && (
+                <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-100 px-5 py-4 sm:flex-row">
+                  <p className="text-sm text-slate-500">
+                    Page {page} of {totalPages}
+                    <span className="mx-2">·</span>
+                    {pagination.totalDocuments} matching documents
+                  </p>
+
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setPage((current) => current - 1)}
+                      disabled={!pagination.hasPreviousPage || loading}
+                      className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+
+                    <span className="text-sm font-medium text-slate-700">
+                      {page} / {totalPages}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => setPage((current) => current + 1)}
+                      disabled={!pagination.hasNextPage || loading}
+                      className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Empty result footer */}
+              {pagination && totalPages === 0 && (
+                <div className="border-t border-slate-100 px-5 py-3 text-center text-xs text-slate-500">
+                  No matching documents.
+                </div>
+              )}
+            </>
           )}
         </section>
 

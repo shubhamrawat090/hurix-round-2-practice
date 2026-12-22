@@ -204,11 +204,20 @@ describe("Document API - CRUD Operations", () => {
             expect(response.status).toBe(400);
         });
 
-        it("should reject a limit greater than 100", async () => {
+        it("should accept the maximum limit of 50", async () => {
             const response = await request(app)
-                .get("/api/documents?limit=101");
+                .get("/api/documents?limit=50");
+
+            expect(response.status).toBe(200);
+            expect(response.body.pagination.limit).toBe(50);
+        });
+
+        it("should reject a limit greater than 50", async () => {
+            const response = await request(app)
+                .get("/api/documents?limit=51");
 
             expect(response.status).toBe(400);
+            expect(response.body.success).toBe(false);
         });
 
         it("should reject non-integer pagination values", async () => {
@@ -216,6 +225,127 @@ describe("Document API - CRUD Operations", () => {
                 .get("/api/documents?page=1.5");
 
             expect(response.status).toBe(400);
+        });
+
+        it("should treat a dot as a literal search character", async () => {
+            await DocumentModel.create({
+                title: "Report.v2",
+                fileName: "report-v2.pdf",
+                type: "PDF",
+                status: "completed"
+            });
+
+            const response = await request(app)
+                .get("/api/documents")
+                .query({ search: "." });
+
+            expect(response.status).toBe(200);
+            expect(response.body.data).toHaveLength(1);
+            expect(response.body.data[0].title).toBe("Report.v2");
+        });
+
+        it("should treat .* as literal text instead of a wildcard", async () => {
+            await DocumentModel.create({
+                title: "Report.*",
+                fileName: "report.pdf",
+                type: "PDF",
+                status: "completed"
+            });
+
+            await DocumentModel.create({
+                title: "Annual Report",
+                fileName: "annual-report.pdf",
+                type: "PDF",
+                status: "completed"
+            });
+
+            const response = await request(app)
+                .get("/api/documents")
+                .query({ search: ".*" });
+
+            expect(response.status).toBe(200);
+            expect(response.body.data).toHaveLength(1);
+            expect(response.body.data[0].title).toBe("Report.*");
+        });
+
+        it("should search for C++ literally", async () => {
+            await DocumentModel.create({
+                title: "C++ Programming",
+                fileName: "programming.pdf",
+                type: "PDF",
+                status: "completed"
+            });
+
+            const response = await request(app)
+                .get("/api/documents")
+                .query({ search: "C++" });
+
+            expect(response.status).toBe(200);
+            expect(response.body.data).toHaveLength(1);
+            expect(response.body.data[0].title).toBe("C++ Programming");
+        });
+
+        it("should search special characters in file names", async () => {
+            await DocumentModel.create({
+                title: "Programming Notes",
+                fileName: "C++-Guide.pdf",
+                type: "PDF",
+                status: "completed"
+            });
+
+            const response = await request(app)
+                .get("/api/documents")
+                .query({ search: "C++" });
+
+            expect(response.status).toBe(200);
+            expect(response.body.data).toHaveLength(1);
+            expect(response.body.data[0].fileName).toBe("C++-Guide.pdf");
+        });
+
+        // Sorting Test
+        it("should sort documents deterministically when createdAt is identical", async () => {
+            const timestamp = new Date("2026-12-22T10:00:00.000Z");
+
+            const firstDocument = await DocumentModel.create({
+                title: "First Document",
+                fileName: "first.pdf",
+                type: "PDF",
+                status: "completed",
+                createdAt: timestamp
+            });
+
+            const secondDocument = await DocumentModel.create({
+                title: "Second Document",
+                fileName: "second.pdf",
+                type: "PDF",
+                status: "completed",
+                createdAt: timestamp
+            });
+
+            const thirdDocument = await DocumentModel.create({
+                title: "Third Document",
+                fileName: "third.pdf",
+                type: "PDF",
+                status: "completed",
+                createdAt: timestamp
+            });
+
+            const response = await request(app)
+                .get("/api/documents");
+
+            expect(response.status).toBe(200);
+
+            const expectedIds = [
+                firstDocument._id.toString(),
+                secondDocument._id.toString(),
+                thirdDocument._id.toString()
+            ].sort().reverse();
+
+            const actualIds = response.body.data.map(
+                (document: { id: string }) => document.id
+            );
+
+            expect(actualIds).toEqual(expectedIds);
         });
     });
 
