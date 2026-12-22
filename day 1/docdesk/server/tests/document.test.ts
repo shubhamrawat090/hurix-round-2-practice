@@ -29,6 +29,41 @@ const validDocument = {
     type: "PDF" as const
 };
 
+const createTestDocuments = async () => {
+    await DocumentModel.create([
+        {
+            title: "Invoice January",
+            fileName: "invoice-jan.pdf",
+            type: "PDF",
+            status: "completed"
+        },
+        {
+            title: "Invoice February",
+            fileName: "invoice-feb.pdf",
+            type: "PDF",
+            status: "processing"
+        },
+        {
+            title: "Annual Report",
+            fileName: "annual-report.pdf",
+            type: "PDF",
+            status: "completed"
+        },
+        {
+            title: "Meeting Notes",
+            fileName: "meeting-notes.txt",
+            type: "TXT",
+            status: "uploaded"
+        },
+        {
+            title: "Project Proposal",
+            fileName: "proposal.docx",
+            type: "DOCX",
+            status: "failed"
+        }
+    ]);
+};
+
 // Connect to the test database
 beforeAll(async () => {
     await mongoose.connect(TEST_DB_URI);
@@ -70,6 +105,117 @@ describe("Document API - CRUD Operations", () => {
             expect(response.body.data).toHaveLength(1);
             expect(response.body.data[0].title).toBe(validDocument.title);
             expect(response.body.data[0].id).toBeDefined();
+        });
+
+        // Search Tests
+        it("should search documents by title case-insensitively", async () => {
+            await createTestDocuments();
+
+            const response = await request(app)
+                .get("/api/documents?search=INVOICE");
+
+            expect(response.status).toBe(200);
+            expect(response.body.data).toHaveLength(2);
+            expect(response.body.pagination.totalDocuments).toBe(2);
+        });
+
+        it("should search documents by fileName", async () => {
+            await createTestDocuments();
+
+            const response = await request(app)
+                .get("/api/documents?search=meeting-notes");
+
+            expect(response.status).toBe(200);
+            expect(response.body.data).toHaveLength(1);
+            expect(response.body.data[0].fileName).toBe("meeting-notes.txt");
+        });
+
+        // Status Filtering Tests
+        it("should filter documents by status", async () => {
+            await createTestDocuments();
+
+            const response = await request(app)
+                .get("/api/documents?status=completed");
+
+            expect(response.status).toBe(200);
+            expect(response.body.data).toHaveLength(2);
+            expect(response.body.data.every(
+                (doc: { status: string }) => doc.status === "completed"
+            )).toBe(true);
+        });
+
+        // Combined Search and Status Test
+        it("should combine search and status filters", async () => {
+            await createTestDocuments();
+
+            const response = await request(app)
+                .get("/api/documents?search=invoice&status=completed");
+
+            expect(response.status).toBe(200);
+            expect(response.body.data).toHaveLength(1);
+            expect(response.body.data[0].title).toBe("Invoice January");
+        });
+
+        // Pagination tests
+        it("should return the requested page and pagination metadata", async () => {
+            await createTestDocuments();
+
+            const response = await request(app)
+                .get("/api/documents?page=2&limit=2");
+
+            expect(response.status).toBe(200);
+            expect(response.body.data).toHaveLength(2);
+            expect(response.body.pagination).toEqual({
+                page: 2,
+                limit: 2,
+                totalDocuments: 5,
+                totalPages: 3,
+                hasNextPage: true,
+                hasPreviousPage: true
+            });
+        });
+
+        it("should return an empty array when the requested page exceeds available pages", async () => {
+            await createTestDocuments();
+
+            const response = await request(app)
+                .get("/api/documents?page=10&limit=2");
+
+            expect(response.status).toBe(200);
+            expect(response.body.data).toEqual([]);
+            expect(response.body.pagination.totalDocuments).toBe(5);
+            expect(response.body.pagination.totalPages).toBe(3);
+            expect(response.body.pagination.hasNextPage).toBe(false);
+            expect(response.body.pagination.hasPreviousPage).toBe(true);
+        });
+
+        // Invalid Query Parameter Tests
+        it("should reject an invalid status filter", async () => {
+            const response = await request(app)
+                .get("/api/documents?status=unknown");
+
+            expect(response.status).toBe(400);
+        });
+
+        it("should reject an invalid page number", async () => {
+            const response = await request(app)
+                .get("/api/documents?page=0");
+
+            expect(response.status).toBe(400);
+        });
+
+        it("should reject a limit greater than 100", async () => {
+            const response = await request(app)
+                .get("/api/documents?limit=101");
+
+            expect(response.status).toBe(400);
+        });
+
+        it("should reject non-integer pagination values", async () => {
+            const response = await request(app)
+                .get("/api/documents?page=1.5");
+
+            expect(response.status).toBe(400);
         });
     });
 

@@ -2,10 +2,12 @@
 import type {
     CreateDocumentInput,
     Document,
+    PaginatedDocuments,
     UpdateDocumentInput
 } from "../types/document.types.js";
 
 import { DocumentModel } from "../models/document.model.js";
+import { GetDocumentsQuery } from "../validations/document.validation.js";
 
 // Convert a Mongoose document into the API response format
 const toDocumentResponse = (doc: {
@@ -24,11 +26,53 @@ const toDocumentResponse = (doc: {
     createdAt: doc.createdAt.toISOString()
 });
 
-// GET all documents
-export const getDocuments = async (): Promise<Document[]> => {
-    const documents = await DocumentModel.find().sort({ createdAt: -1 });
+// Get all documents
+export const getDocuments = async (
+    query: GetDocumentsQuery
+): Promise<PaginatedDocuments> => {
 
-    return documents.map(toDocumentResponse);
+    const { search, status, page, limit } = query;
+
+    // Build MongoDB filter dynamically
+    const filter: Record<string, unknown> = {};
+
+    if (status) {
+        filter.status = status;
+    }
+
+    if (search) {
+        filter.$or = [
+            { title: { $regex: search, $options: "i" } },
+            { fileName: { $regex: search, $options: "i" } }
+        ];
+    }
+
+    // Calculate pagination offset
+    const skip = (page - 1) * limit;
+
+    // Fetch documents and count matching documents in parallel
+    const [documents, totalDocuments] = await Promise.all([
+        DocumentModel.find(filter)
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit),
+
+        DocumentModel.countDocuments(filter)
+    ]);
+
+    const totalPages = Math.ceil(totalDocuments / limit);
+
+    return {
+        documents: documents.map(toDocumentResponse),
+        pagination: {
+            page,
+            limit,
+            totalDocuments,
+            totalPages,
+            hasNextPage: page < totalPages,
+            hasPreviousPage: page > 1
+        }
+    };
 };
 
 // CREATE a document

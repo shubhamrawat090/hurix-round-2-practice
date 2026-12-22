@@ -1,25 +1,48 @@
 import type { Request, Response } from "express";
 import { createDocument, deleteDocument, getDocumentById, getDocuments, updateDocument } from "../services/document.service.js";
-import { createDocumentSchema, updateDocumentSchema } from "../validations/document.validation.js";
+import {
+    createDocumentSchema,
+    updateDocumentSchema,
+    getDocumentsQuerySchema
+} from "../validations/document.validation.js";
 
-export const getDocumentsController = async (req: Request, res: Response) => {
+export const getDocumentsController = async (
+    req: Request,
+    res: Response
+) => {
     try {
-        const documents = await getDocuments();
+        // Validate query parameters
+        const result = getDocumentsQuerySchema.safeParse(req.query);
 
-        res.status(200).json({
+        if (!result.success) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid query parameters",
+                errors: result.error.issues.map(issue => ({
+                    field: issue.path.join("."),
+                    message: issue.message
+                }))
+            });
+        }
+
+        // Fetch filtered and paginated documents
+        const resultData = await getDocuments(result.data);
+
+        return res.status(200).json({
             success: true,
-            data: documents
-        })
-    }
-    catch (error) {
-        console.error("Get documents error: ", error);
+            data: resultData.documents,
+            pagination: resultData.pagination
+        });
 
-        res.status(500).json({
+    } catch (error) {
+        console.error("Get documents error:", error);
+
+        return res.status(500).json({
             success: false,
-            message: 'Failed to fetch documents'
-        })
+            message: "Failed to fetch documents"
+        });
     }
-}
+};
 
 export const createDocumentController = async (req: Request, res: Response) => {
     try {
