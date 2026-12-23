@@ -38,6 +38,7 @@ export default function App() {
 
   const isPollingRefresh = useRef(false);
   const pollingRequestInProgress = useRef(false);
+  const activeFetchRequest = useRef<object | null>(null);
 
   // Debounce search input to avoid a request on every keystroke.
   useEffect(() => {
@@ -51,6 +52,9 @@ export default function App() {
   // Fetch documents using server-side search, filtering and pagination.
   useEffect(() => {
     const controller = new AbortController();
+    const requestToken = {};
+
+    activeFetchRequest.current = requestToken;
 
     const fetchDocuments = async () => {
       try {
@@ -87,18 +91,29 @@ export default function App() {
             : "Failed to fetch documents"
         );
       } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
+        // Only the active request can reset the shared flags.
+        if (activeFetchRequest.current === requestToken) {
+          if (!controller.signal.aborted) {
+            setLoading(false);
+          }
 
-        isPollingRefresh.current = false;
-        pollingRequestInProgress.current = false;
+          isPollingRefresh.current = false;
+          pollingRequestInProgress.current = false;
+        }
       }
     };
 
     void fetchDocuments();
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+
+      // Invalidate this request so its finally block
+      // cannot modify flags owned by a newer request.
+      if (activeFetchRequest.current === requestToken) {
+        activeFetchRequest.current = null;
+      }
+    }
   }, [debouncedSearch, status, page, refreshKey]);
 
   // Poll documents while background processing is active.
