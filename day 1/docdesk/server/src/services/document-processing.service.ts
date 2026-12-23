@@ -63,8 +63,14 @@ export const processDocumentInBackground = async (
 
 const pendingTasks = new Set<Promise<void>>();
 
-export const scheduleDocumentProcessing = (documentId: string): void => {
-    const task = processDocumentInBackground(documentId).catch((error) => {
+export const scheduleDocumentProcessing = (
+    documentId: string,
+    processor: () => Promise<void> = simulateProcessing
+): void => {
+    const task = processDocumentInBackground(
+        documentId,
+        processor
+    ).catch((error) => {
         console.error("Unexpected background processing error:", error);
     });
 

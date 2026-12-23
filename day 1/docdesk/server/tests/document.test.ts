@@ -16,7 +16,12 @@ import request from "supertest";
 
 import app from "../src/app.js";
 import { DocumentModel } from "../src/models/document.model.js";
-import { processDocumentInBackground, waitForPendingDocumentProcessing } from "../src/services/document-processing.service.js";
+import * as documentProcessingService from "../src/services/document-processing.service.js";
+
+const {
+    processDocumentInBackground,
+    waitForPendingDocumentProcessing
+} = documentProcessingService;
 
 const TEST_DB_URI = process.env.MONGODB_TEST_URI;
 
@@ -645,6 +650,42 @@ describe("Document API - CRUD Operations", () => {
             expect(updatedDocument!.updatedAt.getTime())
                 .toBeGreaterThan(document.updatedAt.getTime());
         });
+
+        it("should reject manually setting status to processing", async () => {
+            const document = await DocumentModel.create(validDocument);
+
+            const response = await request(app)
+                .patch(`/api/documents/${document._id}`)
+                .send({
+                    status: "processing"
+                });
+
+            expect(response.status).toBe(400);
+            expect(response.body.success).toBe(false);
+
+            const unchangedDocument = await DocumentModel.findById(document._id);
+
+            expect(unchangedDocument?.status).toBe("uploaded");
+        });
+
+        it("should reject updates to a document currently processing", async () => {
+            const document = await DocumentModel.create({
+                ...validDocument,
+                status: "processing"
+            });
+
+            const response = await request(app)
+                .patch(`/api/documents/${document._id}`)
+                .send({
+                    status: "failed"
+                });
+
+            expect(response.status).toBe(404);
+
+            const unchangedDocument = await DocumentModel.findById(document._id);
+
+            expect(unchangedDocument?.status).toBe("processing");
+        });
     });
 
     // DELETE DOCUMENT
@@ -865,6 +906,62 @@ describe("Document API - CRUD Operations", () => {
                 expect(updatedDocument?.status).toBe("failed");
             } finally {
                 consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it("should return 202 immediately and complete processing in the background", async () => {
+            const document = await DocumentModel.create(validDocument);
+
+            // Create a processor that stays pending until we explicitly resolve it.
+            let releaseProcessor: (() => void) | undefined;
+
+            const controlledProcessor = vi.fn(
+                () =>
+                    new Promise<void>((resolve) => {
+                        releaseProcessor = resolve;
+                    })
+            );
+
+            // Preserve the real scheduler before temporarily spying on it.
+            const originalSchedule =
+                documentProcessingService.scheduleDocumentProcessing;
+
+            const scheduleSpy = vi
+                .spyOn(documentProcessingService, "scheduleDocumentProcessing")
+                .mockImplementation((documentId) => {
+                    originalSchedule(documentId, controlledProcessor);
+                });
+
+            try {
+                // Start processing through the actual HTTP endpoint.
+                const response = await request(app)
+                    .post(`/api/documents/${document._id}/process`);
+
+                // The HTTP request must finish while the processor is still pending.
+                expect(response.status).toBe(202);
+                expect(response.body.data.status).toBe("processing");
+                expect(controlledProcessor).toHaveBeenCalledOnce();
+
+                const pendingDocument = await DocumentModel.findById(document._id);
+
+                expect(pendingDocument?.status).toBe("processing");
+
+                // Allow the background processor to finish.
+                releaseProcessor!();
+
+                // Wait for the tracked background task to finish.
+                await waitForPendingDocumentProcessing();
+
+                const completedDocument = await DocumentModel.findById(document._id);
+
+                expect(completedDocument?.status).toBe("completed");
+            } finally {
+                // Ensure the background task cannot remain pending if an assertion fails.
+                releaseProcessor?.();
+
+                await waitForPendingDocumentProcessing();
+
+                scheduleSpy.mockRestore();
             }
         });
     });

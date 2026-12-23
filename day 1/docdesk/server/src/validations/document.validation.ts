@@ -13,7 +13,6 @@ export const updateDocumentSchema = z.object({
     type: z.enum(["PDF", "DOCX", "TXT"]).optional(),
     status: z.enum([
         "uploaded",
-        "processing",
         "completed",
         "failed"
     ]).optional()

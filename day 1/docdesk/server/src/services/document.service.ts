@@ -100,10 +100,16 @@ export const updateDocument = async (
     id: string,
     updates: UpdateDocumentInput
 ): Promise<Document | null> => {
-    const updatedDocument = await DocumentModel.findByIdAndUpdate(
-        id,
+    const updatedDocument = await DocumentModel.findOneAndUpdate(
+        {
+            _id: id,
+            status: { $ne: "processing" }
+        },
         updates,
-        { returnDocument: "after", runValidators: true }
+        {
+            returnDocument: "after",
+            runValidators: true
+        }
     );
 
     if (!updatedDocument) {
