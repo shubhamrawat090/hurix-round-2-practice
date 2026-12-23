@@ -6,6 +6,7 @@ import {
     deleteDocumentController,
     getDocumentByIdController,
     getDocumentsController,
+    processDocumentController,
     updateDocumentController
 } from "../controllers/document.controller.js";
 
@@ -19,5 +20,7 @@ router.post("/", createDocumentController);
 router.get("/:id", validateObjectId, getDocumentByIdController);
 router.patch("/:id", validateObjectId, updateDocumentController);
 router.delete("/:id", validateObjectId, deleteDocumentController);
+
+router.post("/:id/process", validateObjectId, processDocumentController);
 
 export default router;

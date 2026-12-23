@@ -1,10 +1,11 @@
 import type { Request, Response } from "express";
-import { createDocument, deleteDocument, getDocumentById, getDocuments, updateDocument } from "../services/document.service.js";
+import { createDocument, deleteDocument, getDocumentById, getDocuments, startDocumentProcessing, updateDocument } from "../services/document.service.js";
 import {
     createDocumentSchema,
     updateDocumentSchema,
     getDocumentsQuerySchema
 } from "../validations/document.validation.js";
+import { scheduleDocumentProcessing } from "../services/document-processing.service.js";
 
 export const getDocumentsController = async (
     req: Request,
@@ -182,6 +183,49 @@ export const getDocumentByIdController = async (
         return res.status(500).json({
             success: false,
             message: "Failed to fetch document"
+        });
+    }
+};
+
+export const processDocumentController = async (
+    req: Request<{ id: string }>,
+    res: Response
+) => {
+    try {
+        const { id } = req.params;
+
+        const document = await startDocumentProcessing(id);
+
+        if (!document) {
+            const existingDocument = await getDocumentById(id);
+
+            if (!existingDocument) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Document not found"
+                });
+            }
+
+            return res.status(409).json({
+                success: false,
+                message: `Document cannot be processed from status '${existingDocument.status}'`
+            });
+        }
+
+        // Start background processing without blocking the response.
+        scheduleDocumentProcessing(id);
+
+        return res.status(202).json({
+            success: true,
+            message: "Document processing started",
+            data: document
+        });
+    } catch (error) {
+        console.error("Error starting document processing:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to start document processing"
         });
     }
 };

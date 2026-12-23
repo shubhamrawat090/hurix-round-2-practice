@@ -138,3 +138,35 @@ export const getDocumentById = async (
 
     return toDocumentResponse(document);
 };
+
+
+/**
+ * Atomically moves a document from uploaded/failed to processing.
+ *
+ * Returns null if the document doesn't exist or cannot
+ * transition to processing from its current state.
+ */
+export const startDocumentProcessing = async (
+    id: string
+): Promise<Document | null> => {
+    const document = await DocumentModel.findOneAndUpdate(
+        {
+            _id: id,
+            status: { $in: ["uploaded", "failed"] }
+        },
+        {
+            $set: { status: "processing" }
+        },
+        {
+            returnDocument: "after",
+            runValidators: true
+        }
+    );
+
+    if (!document) {
+        return null;
+    }
+
+    return toDocumentResponse(document);
+};
+

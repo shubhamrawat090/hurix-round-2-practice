@@ -16,6 +16,7 @@ import request from "supertest";
 
 import app from "../src/app.js";
 import { DocumentModel } from "../src/models/document.model.js";
+import { processDocumentInBackground, waitForPendingDocumentProcessing } from "../src/services/document-processing.service.js";
 
 const TEST_DB_URI = process.env.MONGODB_TEST_URI;
 
@@ -76,6 +77,7 @@ beforeEach(async () => {
 
 // Disconnect after all tests
 afterAll(async () => {
+    await waitForPendingDocumentProcessing();
     await DocumentModel.deleteMany({});
     await mongoose.disconnect();
 });
@@ -705,6 +707,165 @@ describe("Document API - CRUD Operations", () => {
             expect(response.body.message).toBe(
                 "Invalid JSON request body"
             );
+        });
+    });
+
+    // PROCESSING WORKFLOW
+    describe("POST /api/documents/:id/process", () => {
+        // Test 1: Invalid ID
+        it("should return 400 when document ID is invalid", async () => {
+            const response = await request(app)
+                .post("/api/documents/invalid-id/process");
+
+            expect(response.status).toBe(400);
+            expect(response.body.success).toBe(false);
+        });
+
+        // Test 2: Nonexistent document
+        it("should return 404 when document does not exist", async () => {
+            const nonExistentId = new mongoose.Types.ObjectId().toString();
+
+            const response = await request(app)
+                .post(`/api/documents/${nonExistentId}/process`);
+
+            expect(response.status).toBe(404);
+            expect(response.body.success).toBe(false);
+        });
+
+        // Test 3: Uploaded document accepts processing
+        it("should accept processing for an uploaded document", async () => {
+            const document = await DocumentModel.create(validDocument);
+
+            const response = await request(app)
+                .post(`/api/documents/${document._id}/process`);
+
+            expect(response.status).toBe(202);
+            expect(response.body.success).toBe(true);
+            expect(response.body.message).toBe("Document processing started");
+            expect(response.body.data.id).toBe(document._id.toString());
+            expect(response.body.data.status).toBe("processing");
+        });
+
+        // Test 4: Already processing returns 409
+        it("should return 409 when document is already processing", async () => {
+            const document = await DocumentModel.create({
+                ...validDocument,
+                status: "processing"
+            });
+
+            const response = await request(app)
+                .post(`/api/documents/${document._id}/process`);
+
+            expect(response.status).toBe(409);
+            expect(response.body.success).toBe(false);
+        });
+
+        // Test 5: Already completed returns 409
+        it("should return 409 when document is already completed", async () => {
+            const document = await DocumentModel.create({
+                ...validDocument,
+                status: "completed"
+            });
+
+            const response = await request(app)
+                .post(`/api/documents/${document._id}/process`);
+
+            expect(response.status).toBe(409);
+            expect(response.body.success).toBe(false);
+        });
+
+        // Test 6: Failed document can be retried
+        it("should allow retrying a failed document", async () => {
+            const document = await DocumentModel.create({
+                ...validDocument,
+                status: "failed"
+            });
+
+            const response = await request(app)
+                .post(`/api/documents/${document._id}/process`);
+
+            expect(response.status).toBe(202);
+            expect(response.body.success).toBe(true);
+            expect(response.body.data.status).toBe("processing");
+        });
+
+        // Test 7: Concurrent requests cannot start duplicate processing
+        it("should prevent duplicate processing from concurrent requests", async () => {
+            const document = await DocumentModel.create(validDocument);
+
+            const [responseA, responseB] = await Promise.all([
+                request(app)
+                    .post(`/api/documents/${document._id}/process`),
+
+                request(app)
+                    .post(`/api/documents/${document._id}/process`)
+            ]);
+
+            const statuses = [
+                responseA.status,
+                responseB.status
+            ].sort();
+
+            expect(statuses).toEqual([202, 409]);
+
+            const updatedDocument = await DocumentModel.findById(document._id);
+
+            expect(updatedDocument?.status).toBe("processing");
+        });
+
+        // Test 8: Successful background processing
+        it("should mark a document as completed after successful processing", async () => {
+            const document = await DocumentModel.create({
+                title: "Test Document",
+                fileName: "test-document.pdf",
+                type: "PDF",
+                status: "processing"
+            });
+
+            const successfulProcessor = async (): Promise<void> => {
+                // Simulates successful processing.
+            };
+
+            await processDocumentInBackground(
+                document._id.toString(),
+                successfulProcessor
+            );
+
+            const updatedDocument = await DocumentModel.findById(document._id);
+
+            expect(updatedDocument?.status).toBe("completed");
+        });
+
+        // Test 9: Handle processing failure
+        it("should mark a document as failed when processing throws", async () => {
+            const document = await DocumentModel.create({
+                title: "Test Document",
+                fileName: "test-document.pdf",
+                type: "PDF",
+                status: "processing"
+            });
+
+            const failingProcessor = async (): Promise<void> => {
+                throw new Error("Simulated processing failure");
+            };
+
+            // Suppress the expected error log during this test.
+            const consoleErrorSpy = vi
+                .spyOn(console, "error")
+                .mockImplementation(() => { });
+
+            try {
+                await processDocumentInBackground(
+                    document._id.toString(),
+                    failingProcessor
+                );
+
+                const updatedDocument = await DocumentModel.findById(document._id);
+
+                expect(updatedDocument?.status).toBe("failed");
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
     });
 });
