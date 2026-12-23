@@ -8,7 +8,6 @@ interface Props {
 
 const statusOptions: DocumentStatusType[] = [
   "uploaded",
-  "processing",
   "completed",
   "failed",
 ];
@@ -42,11 +41,17 @@ export default function DocumentStatus({
         aria-label="Change document status"
         className="max-w-28 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-600 outline-none focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {statusOptions.map((option) => (
-          <option key={option} value={option}>
-            {option}
-          </option>
-        ))}
+        {statusOptions.includes(status)
+          ? statusOptions.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))
+          : (
+            <option value={status} disabled>
+              {status}
+            </option>
+          )}
       </select>
     </div>
   );

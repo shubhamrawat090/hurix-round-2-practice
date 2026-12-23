@@ -9,6 +9,9 @@ interface Props {
   documents: Document[];
   updatingId: string | null;
   deletingId: string | null;
+  processingId: string | null;
+
+  onProcess: (id: string) => void;
 
   onStatusChange: (
     id: string,
@@ -28,8 +31,10 @@ export default function DocumentList({
   documents,
   updatingId,
   deletingId,
+  processingId,
   onStatusChange,
   onDelete,
+  onProcess,
 }: Props) {
   if (documents.length === 0) {
     return (
@@ -102,6 +107,17 @@ export default function DocumentList({
               </td>
 
               <td className="px-5 py-4">
+                {(doc.status === "uploaded" || doc.status === "failed") && (
+                  <button
+                    type="button"
+                    disabled={processingId === doc.id}
+                    onClick={() => onProcess(doc.id)}
+                    className="mr-2 rounded-md px-3 py-1.5 text-xs font-semibold text-blue-600 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {processingId === doc.id ? "Starting..." : "Process"}
+                  </button>
+                )}
+
                 <button
                   type="button"
                   disabled={deletingId === doc.id}

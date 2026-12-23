@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import DocumentForm from "./components/DocumentForm";
 import DocumentList from "./components/DocumentList";
@@ -31,9 +31,13 @@ export default function App() {
   const [creating, setCreating] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [processingId, setProcessingId] = useState<string | null>(null);
 
   const [error, setError] = useState("");
   const [fetchError, setFetchError] = useState("");
+
+  const isPollingRefresh = useRef(false);
+  const pollingRequestInProgress = useRef(false);
 
   // Debounce search input to avoid a request on every keystroke.
   useEffect(() => {
@@ -50,7 +54,9 @@ export default function App() {
 
     const fetchDocuments = async () => {
       try {
-        setLoading(true);
+        if (!isPollingRefresh.current) {
+          setLoading(true);
+        }
         setFetchError("");
 
         const result = await documentApi.getAll(
@@ -84,6 +90,9 @@ export default function App() {
         if (!controller.signal.aborted) {
           setLoading(false);
         }
+
+        isPollingRefresh.current = false;
+        pollingRequestInProgress.current = false;
       }
     };
 
@@ -91,6 +100,31 @@ export default function App() {
 
     return () => controller.abort();
   }, [debouncedSearch, status, page, refreshKey]);
+
+  // Poll documents while background processing is active.
+  useEffect(() => {
+    const hasProcessingDocuments = documents.some(
+      (doc) => doc.status === "processing"
+    );
+
+    if (!hasProcessingDocuments) {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      // Prevent overlapping polling requests.
+      if (pollingRequestInProgress.current) {
+        return;
+      }
+
+      pollingRequestInProgress.current = true;
+      isPollingRefresh.current = true;
+
+      setRefreshKey((previous) => previous + 1);
+    }, 2000);
+
+    return () => window.clearInterval(intervalId);
+  }, [documents]);
 
   // Refresh the current server-side result.
   const refreshDocuments = () => {
@@ -143,6 +177,31 @@ export default function App() {
       );
     } finally {
       setUpdatingId(null);
+    }
+  };
+
+  // Start document processing.
+  const handleProcess = async (id: string) => {
+    try {
+      setProcessingId(id);
+      setError("");
+
+      const processedDocument = await documentApi.process(id);
+
+      // Update the document immediately without waiting for polling.
+      setDocuments((previousDocuments) =>
+        previousDocuments.map((doc) =>
+          doc.id === id ? processedDocument : doc
+        )
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to start document processing"
+      );
+    } finally {
+      setProcessingId(null);
     }
   };
 
@@ -340,6 +399,8 @@ export default function App() {
                 documents={documents}
                 updatingId={updatingId}
                 deletingId={deletingId}
+                processingId={processingId}
+                onProcess={handleProcess}
                 onStatusChange={handleStatusChange}
                 onDelete={handleDelete}
               />

@@ -151,6 +151,23 @@ export const documentApi = {
     return result.data;
   },
 
+  async process(id: string): Promise<Document> {
+    const result = await request<ApiResponse<Document>>(
+      `/documents/${id}/process`,
+      {
+        method: "POST",
+      }
+    );
+
+    if (!result.data) {
+      throw new Error(
+        result.message || "Failed to start document processing"
+      );
+    }
+
+    return result.data;
+  },
+
   async delete(id: string): Promise<void> {
     await request(`/documents/${id}`, {
       method: "DELETE",
